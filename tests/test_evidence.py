@@ -9,7 +9,7 @@ from tests.helpers import observation
 
 class EvidenceTests(unittest.TestCase):
     def setUp(self):
-        self.ticket = issue_ticket(make_plan({}), "reference", 0, 200)
+        self.ticket = issue_ticket(make_plan({}), "dispatch", "reference", 0, 200)
 
     def test_complete_raw_observation(self):
         raw = observation(self.ticket, elapsed=100, compute=12, blocking=25)

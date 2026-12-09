@@ -18,28 +18,52 @@ def expire_tickets(session, experiment, now):
     return expired
 
 
+def scene_deficits(plan, tickets):
+    deficits = {}
+    for scene in plan["scenes"]:
+        scene_tickets = [ticket for ticket in tickets if ticket["scene"] == scene]
+        deficits[scene] = select_cohort(plan, scene_tickets).uncovered(plan["minimum"])
+    return deficits
+
+
+def next_slot(plan, tickets, deficits):
+    # The largest deficit claims the next ticket; ties alternate away from
+    # the previous attempt. Scenes that already met the minimum contribute
+    # no deficit, so they never consume further claim slots.
+    last = tickets[-1] if tickets else None
+    previous = (last["scene"], last["arm"]) if last else None
+    slot = None
+    for scene in plan["scenes"]:
+        for arm in ARMS:
+            deficit = deficits[scene][arm]
+            if deficit <= 0:
+                continue
+            key = (deficit, (scene, arm) != previous)
+            if slot is None or key > slot[0]:
+                slot = (key, scene, arm)
+    return (slot[1], slot[2]) if slot else (None, None)
+
+
 def collection_plan(plan, tickets):
     live = next((item for item in tickets if item["status"] == "leased"), None)
-    selection = select_cohort(plan, tickets)
-    deficits = selection.uncovered(plan["minimum"])
+    deficits = scene_deficits(plan, tickets)
     result = {
         "remaining": max(0, plan["attempt_limit"] - len(tickets)),
         "missing": deficits,
+        "scene": None,
         "arm": None,
         "active": live["id"] if live else None,
         "expires": live["expires"] if live else None,
     }
     if live:
         result["state"] = "in-flight"
-    elif not any(deficits.values()):
+    elif not any(any(counts.values()) for counts in deficits.values()):
         result["state"] = "covered"
     elif result["remaining"] == 0:
         result["state"] = "exhausted"
     else:
         result["state"] = "ready"
-        # Prefer the arm with a larger deficit; alternate ties after a failure.
-        last = tickets[-1]["arm"] if tickets else None
-        result["arm"] = max(ARMS, key=lambda arm: (deficits[arm], arm != last))
+        result["scene"], result["arm"] = next_slot(plan, tickets, deficits)
     return result
 
 
@@ -52,10 +76,11 @@ def claim_sample(store, experiment, now=None):
         schedule = collection_plan(plan, tickets)
         ticket = None
         if schedule["state"] == "ready":
-            ticket = issue_ticket(plan, schedule["arm"], len(tickets), now)
+            ticket = issue_ticket(plan, schedule["scene"], schedule["arm"], len(tickets), now)
             session.add_ticket(ticket)
             session.event(experiment, utc_now(), "claimed", {
-                "sample": ticket["id"], "arm": ticket["arm"], "round": ticket["round"],
+                "sample": ticket["id"], "scene": ticket["scene"],
+                "arm": ticket["arm"], "round": ticket["round"],
             })
         return {"schedule": schedule, "ticket": ticket}
 

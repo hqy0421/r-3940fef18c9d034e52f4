@@ -142,14 +142,17 @@ export function renderObservations(target, view, onWithdraw, onInspect) {
         target.replaceChildren(node("p", "muted-empty", "The first collection ticket is ready."));
         return;
     }
-    const { preferred, omitted } = view.assessment.samples;
-    const selected = new Set(preferred ? Object.values(preferred.samples).flat() : []);
+    const reports = Object.values(view.assessment.scenes);
+    const selected = new Set(reports.flatMap(
+        report => report.samples.preferred ? Object.values(report.samples.preferred.samples).flat() : [],
+    ));
+    const omitted = Object.assign({}, ...reports.map(report => report.samples.omitted));
     const rows = view.observations.map(observation => {
         const cost = observation.metrics;
         const omission = omitted[observation.id] || (selected.has(observation.id) ? "" : "Different browser conditions");
         const identity = node("div", "stat");
         identity.append(action("Round " + observation.round, () => onInspect(observation), "text-button"));
-        identity.append(node("small", null, observation.arm + " · " + observation.build));
+        identity.append(node("small", null, observation.scene + " · " + observation.arm + " · " + observation.build));
         return [
             identity, omissionDetail(observation, omission, onWithdraw),
             num(cost?.elapsed, "ms"), num(cost?.compute, "ms"), num(cost?.blocking, "ms"),

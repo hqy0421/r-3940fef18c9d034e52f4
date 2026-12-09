@@ -82,9 +82,10 @@ def exclusion(ticket, plan):
     if ticket["status"] != "complete":
         return ticket["status"]
     payload = ticket["payload"]
-    if ticket["recipe"] != plan["recipe"]:
+    recipe = plan["recipes"].get(ticket["scene"])
+    if recipe is None or ticket["recipe"] != recipe:
         return "different recipe"
-    if payload["build"] != plan[ticket["arm"]] or payload["scene"] != plan["scene"]:
+    if payload["build"] != plan[ticket["arm"]] or payload["scene"] != ticket["scene"]:
         return "different workload"
     if payload["conditions"]["visibility"] != "visible":
         return "page initially hidden"
@@ -96,7 +97,7 @@ def exclusion(ticket, plan):
 def describe_sample(ticket):
     description = {
         key: ticket[key]
-        for key in ("id", "arm", "build", "status", "ordinal", "round", "note")
+        for key in ("id", "arm", "build", "scene", "status", "ordinal", "round", "note")
     }
     if ticket["payload"] is not None:
         payload = ticket["payload"]

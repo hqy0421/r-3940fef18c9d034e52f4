@@ -31,33 +31,35 @@ def show_review(view):
     report = view["assessment"]
     next_step = view["next"]
     print(f"{plan['id']}  {plan['title']}")
-    print(f"{plan['reference']} → {plan['candidate']}  |  {plan['scene']}")
+    print(f"{plan['reference']} → {plan['candidate']}  |  {', '.join(plan['scenes'])}")
     print(f"{report['outcome'].upper()}  {report['reason']}")
-    print(f"{'Measure':36} {'Reference':>12} {'Candidate':>12} {'Limit':>12}  Verdict")
-    for row in report["metrics"]:
-        definition = METRICS[row["key"]]
-        values = [row["reference"]["median"], row["candidate"]["median"], row["limit"]]
-        text = (measurement(value, definition.precision) for value in values)
-        reference, candidate, limit = text
-        print(f"{definition.title:36} {reference:>12} {candidate:>12} {limit:>12}  {row['state']}")
-    preferred = report["samples"]["preferred"]
-    if preferred:
-        counts = preferred["counts"]
-        conditions = preferred["conditions"]
-        width, height = conditions["viewport"]
-        print(f"Compared {counts['reference']} reference / {counts['candidate']} candidate samples")
-        print(f"Conditions {width}×{height} @ {conditions['dpr']}  {conditions['agent']}")
-    skipped = report["samples"]["omitted"]
+    for scene, scene_report in report["scenes"].items():
+        print(f"[{scene}] {scene_report['outcome'].upper()}")
+        print(f"{'Measure':36} {'Reference':>12} {'Candidate':>12} {'Limit':>12}  Verdict")
+        for row in scene_report["metrics"]:
+            definition = METRICS[row["key"]]
+            values = [row["reference"]["median"], row["candidate"]["median"], row["limit"]]
+            text = (measurement(value, definition.precision) for value in values)
+            reference, candidate, limit = text
+            print(f"{definition.title:36} {reference:>12} {candidate:>12} {limit:>12}  {row['state']}")
+        preferred = scene_report["samples"]["preferred"]
+        if preferred:
+            counts = preferred["counts"]
+            conditions = preferred["conditions"]
+            width, height = conditions["viewport"]
+            print(f"Compared {counts['reference']} reference / {counts['candidate']} candidate samples")
+            print(f"Conditions {width}×{height} @ {conditions['dpr']}  {conditions['agent']}")
+    skipped = sum(len(scene["samples"]["omitted"]) for scene in report["scenes"].values())
     if skipped:
-        print(f"Outside comparison: {len(skipped)} attempts. Inspect with review --json.")
+        print(f"Outside comparison: {skipped} attempts. Inspect with review --json.")
     if next_step["arm"]:
-        print(f"Collect next: {next_step['arm']} ({next_step['remaining']} slots left)")
+        print(f"Collect next: {next_step['scene']} {next_step['arm']} ({next_step['remaining']} slots left)")
     elif next_step["state"] == "exhausted":
         print("No collection slots remain. Review the omitted samples before starting again.")
 
 
 def print_capture(ticket):
-    msg = f"round {ticket['round']:2}  {ticket['arm']:10}  {ticket['status']:10}  {ticket['id']}"
+    msg = f"round {ticket['round']:2}  {ticket['scene']:12} {ticket['arm']:10}  {ticket['status']:10}  {ticket['id']}"
     if ticket["note"]:
         msg += "  " + ticket["note"]
     print(msg, flush=True)
@@ -74,7 +76,9 @@ def collect_arguments(parser):
 def experiment_arguments(parser):
     parser.add_argument("--config", type=Path, help="Read an experiment configuration from JSON")
     parser.add_argument("--title")
-    parser.add_argument("--scene", choices=SCENES)
+    parser.add_argument("--scene", choices=SCENES, help="Verify a single laboratory scene")
+    parser.add_argument("--scenes", nargs="+", choices=SCENES,
+                        help="Scenes the release plan must verify (default: the release scenes)")
     parser.add_argument("--reference", choices=BUILDS)
     parser.add_argument("--candidate", choices=BUILDS)
     parser.add_argument("--size", type=int)
@@ -90,7 +94,7 @@ def read_options(args):
         result = json.loads(args.config.read_text(encoding="utf-8-sig"))
         if not isinstance(result, dict):
             raise ValueError("Expected a JSON configuration object")
-    for key in ("title", "scene", "reference", "candidate", "size", "seed",
+    for key in ("title", "scene", "scenes", "reference", "candidate", "size", "seed",
                 "minimum", "attempt_limit", "timeout"):
         value = getattr(args, key)
         if value is not None:

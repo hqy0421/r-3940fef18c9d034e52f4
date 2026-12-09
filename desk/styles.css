@@ -368,6 +368,23 @@ label {
     margin-block: 7px;
     font-size: .89rem;
 }
+label.scene-option {
+    flex-direction: row;
+    align-items: center;
+    margin-block: 3px;
+}
+label.scene-option input {
+    width: auto;
+}
+.scene-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-block: 12px 4px;
+}
+.scene-head h3 {
+    margin: 0;
+}
 input, select {
     padding: 6px 9px;
     background: var(--paper);

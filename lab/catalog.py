@@ -34,6 +34,11 @@ SCENES = {
 }
 
 
+# A channel cutover is decided on these scenes: the same build pair and
+# consignment batch must prove itself on each of them inside one plan.
+RELEASE_SCENES = ("dispatch", "exceptions")
+
+
 @dataclass(frozen=True)
 class Build:
     key: str
@@ -85,4 +90,5 @@ def laboratory_catalog():
     return {
         "scenes": [scene.document() for scene in SCENES.values()],
         "builds": [build.document() for build in BUILDS.values()],
+        "release_scenes": list(RELEASE_SCENES),
     }

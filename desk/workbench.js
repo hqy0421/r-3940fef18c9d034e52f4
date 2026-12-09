@@ -75,7 +75,7 @@ function renderQueue(items) {
     }
     const buttons = items.map(item => {
         const button = action(item.title, () => select(item.id), "queue-item");
-        const meta = node("small", null, item.scene + " · " + localDate(item.created));
+        const meta = node("small", null, item.scenes.join(" + ") + " · " + localDate(item.created));
         button.append(meta, pill(item.outcome));
         if (state.selected === item.id) {
             button.setAttribute("aria-current", "true");
@@ -135,7 +135,7 @@ function renderCollector(view) {
     const target = byId("collector");
     const next = view.next;
     if (next.state === "ready") {
-        const issue = action("Issue " + next.arm + " ticket", () => perform(async () => {
+        const issue = action(`Issue ${next.scene} ${next.arm} ticket`, () => perform(async () => {
             await request("/api/claim/" + view.plan.id, {});
             await refresh();
         }));
@@ -171,28 +171,58 @@ function inspect(observation) {
     });
 }
 
+function sceneTitle(key) {
+    return state.catalog?.scenes.find(scene => scene.key === key)?.title || key;
+}
+
+function renderSceneReports(view) {
+    const report = view.assessment;
+    const metricBlocks = [];
+    const conditionBlocks = [];
+    for (const [scene, sceneReport] of Object.entries(report.scenes)) {
+        const heading = node("div", "scene-head");
+        heading.append(node("h3", null, sceneTitle(scene)), pill(sceneReport.outcome));
+        const metrics = node("div");
+        renderMetrics(metrics, sceneReport.metrics);
+        metricBlocks.push(heading, metrics);
+        const condition = node("div");
+        renderCondition(condition, sceneReport.samples);
+        conditionBlocks.push(condition);
+    }
+    byId("metrics").replaceChildren(...metricBlocks);
+    byId("condition").replaceChildren(...conditionBlocks);
+}
+
 function renderReview(view) {
     const plan = view.plan;
     const report = view.assessment;
-    const scene = state.catalog.scenes.find(entry => entry.key === plan.scene);
-    byId("scene-name").textContent = scene.title;
+    byId("scene-name").textContent = plan.scenes.map(sceneTitle).join(" + ");
     byId("experiment-title").textContent = plan.title;
     byId("comparison-path").textContent = plan.reference + " → " + plan.candidate
-        + "  ·  " + plan.recipe.size.toLocaleString() + " consignments";
+        + "  ·  " + plan.size.toLocaleString() + " consignments";
     byId("export").href = "/api/archive/" + plan.id;
-    const counts = report.samples.preferred?.counts || { reference: 0, candidate: 0 };
-    byId("cohort-count").textContent = counts.reference + " reference / " + counts.candidate + " candidate";
+    const counts = Object.entries(report.scenes).map(([scene, sceneReport]) => {
+        const preferred = sceneReport.samples.preferred?.counts || { reference: 0, candidate: 0 };
+        return scene + ": " + preferred.reference + " reference / " + preferred.candidate + " candidate";
+    });
+    byId("cohort-count").textContent = counts.join(" · ");
     renderDecision(view);
-    renderMetrics(byId("metrics"), report.metrics);
-    renderCondition(byId("condition"), report.samples);
+    renderSceneReports(view);
     renderObservations(byId("observations"), view, withdraw, inspect);
     renderCollector(view);
+    const costScene = byId("cost-scene");
+    const chosen = costScene.value;
+    costScene.replaceChildren(...plan.scenes.map(scene => option(scene, sceneTitle(scene))));
+    if (plan.scenes.includes(chosen)) {
+        costScene.value = chosen;
+    }
     updateCosts();
 }
 
 function updateCosts() {
+    const scene = byId("cost-scene").value;
     const arm = byId("cost-arm").value;
-    renderCosts(byId("costs"), state.view?.costs?.[arm]);
+    renderCosts(byId("costs"), state.view?.costs?.[scene]?.[arm]);
 }
 
 async function refresh() {
@@ -250,7 +280,16 @@ function budgetField(metric, name, caption) {
 
 function populateForm() {
     const scenes = byId("scenes");
-    scenes.replaceChildren(...state.catalog.scenes.map(item => option(item.key, item.title)));
+    for (const item of state.catalog.scenes) {
+        const wrapper = node("label", "scene-option");
+        const box = node("input");
+        box.type = "checkbox";
+        box.name = "scenes";
+        box.value = item.key;
+        box.checked = state.catalog.release_scenes.includes(item.key);
+        wrapper.append(box, document.createTextNode(item.title));
+        scenes.append(wrapper);
+    }
     scenes.addEventListener("change", updateSceneDescription);
     for (const arm of ["reference", "candidate"]) {
         const select = byId(arm);
@@ -269,9 +308,17 @@ function populateForm() {
     updateSceneDescription();
 }
 
+function checkedScenes() {
+    return [...byId("scenes").querySelectorAll("input:checked")].map(box => box.value);
+}
+
 function updateSceneDescription() {
-    const scene = state.catalog.scenes.find(scene => scene.key === byId("scenes").value);
-    byId("scene-description").textContent = scene.description;
+    const chosen = checkedScenes();
+    const text = state.catalog.scenes
+        .filter(scene => chosen.includes(scene.key))
+        .map(scene => scene.description)
+        .join(" ");
+    byId("scene-description").textContent = text;
 }
 
 async function createExperiment(event) {
@@ -285,8 +332,8 @@ async function createExperiment(event) {
     submit.disabled = true;
     try {
         const form = new FormData(event.currentTarget);
-        const options = {};
-        for (const key of ["scene", "reference", "candidate"]) {
+        const options = { scenes: checkedScenes() };
+        for (const key of ["reference", "candidate"]) {
             options[key] = form.get(key);
         }
         if (form.get("title").trim()) {
@@ -324,6 +371,7 @@ async function start() {
     byId("close-sample").addEventListener("click", () => byId("sample").close());
     byId("create-form").addEventListener("submit", createExperiment);
     byId("cost-arm").addEventListener("change", updateCosts);
+    byId("cost-scene").addEventListener("change", updateCosts);
     window.addEventListener("focus", () => refresh().catch(error => notify(error.message, true)));
     await refresh();
 }

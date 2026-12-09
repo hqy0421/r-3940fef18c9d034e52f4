@@ -1,5 +1,7 @@
 from analysis.cohorts import select_cohort
 from analysis.distribution import arm_metrics, arm_phases, resource_inventory
+from lab.catalog import scene_for
+from lab.plan import ARMS
 from lab.policy import METRICS, allowed_value
 
 
@@ -28,7 +30,7 @@ def compare_metric(metric, reference, candidate, rule):
     }
 
 
-def evaluate(plan, tickets):
+def evaluate_scene(plan, scene, tickets):
     selection = select_cohort(plan, tickets)
     cohort = selection.preferred
     arms = cohort.arms if cohort else {"reference": [], "candidate": []}
@@ -51,30 +53,69 @@ def evaluate(plan, tickets):
         outcome = "eligible"
         reason = "Both arms cover the plan and every median fits its margin."
     return {
-        "experiment": plan["id"],
-        "scene": plan["scene"],
-        "reference": plan["reference"],
-        "candidate": plan["candidate"],
+        "scene": scene,
         "outcome": outcome,
         "reason": reason,
         "metrics": comparisons,
         "samples": selection.document(),
         "missing": deficits,
         "exceeded": exceeded,
+    }
+
+
+def evaluate(plan, tickets):
+    scenes = {
+        scene: evaluate_scene(plan, scene, [t for t in tickets if t["scene"] == scene])
+        for scene in plan["scenes"]
+    }
+    reports = list(scenes.values())
+    if any(report["outcome"] == "regression" for report in reports):
+        outcome = "regression"
+    elif any(report["outcome"] == "insufficient" for report in reports):
+        outcome = "insufficient"
+    else:
+        outcome = "eligible"
+    if len(reports) == 1:
+        reason = reports[0]["reason"]
+    elif outcome == "eligible":
+        reason = "Every scene covers the plan and each median fits its margin."
+    else:
+        reason = " ".join(
+            f"{scene_for(scene).title}: {report['reason']}"
+            for scene, report in scenes.items()
+            if report["outcome"] != "eligible"
+        )
+    return {
+        "experiment": plan["id"],
+        "reference": plan["reference"],
+        "candidate": plan["candidate"],
+        "scenes": scenes,
+        "outcome": outcome,
+        "reason": reason,
+        "missing": {
+            arm: sum(report["missing"][arm] for report in reports)
+            for arm in ARMS
+        },
+        "exceeded": [
+            name for name in METRICS
+            if any(name in report["exceeded"] for report in reports)
+        ],
         "attempts": len(tickets),
     }
 
 
 def inspect_costs(plan, tickets):
-    selection = select_cohort(plan, tickets)
-    if not selection.preferred:
-        return {}
     breakdown = {}
-    for arm, rows in selection.preferred.arms.items():
-        breakdown[arm] = {
-            "samples": len(rows),
-            "phases": arm_phases(rows),
-            "resources": resource_inventory(rows),
-            "reported_rows": [row["payload"]["output"]["shown"] for row in rows],
-        }
+    for scene in plan["scenes"]:
+        selection = select_cohort(plan, [t for t in tickets if t["scene"] == scene])
+        if not selection.preferred:
+            continue
+        breakdown[scene] = {}
+        for arm, rows in selection.preferred.arms.items():
+            breakdown[scene][arm] = {
+                "samples": len(rows),
+                "phases": arm_phases(rows),
+                "resources": resource_inventory(rows),
+                "reported_rows": [row["payload"]["output"]["shown"] for row in rows],
+            }
     return breakdown

@@ -49,6 +49,21 @@ def pack(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
+def migrate_plans(connection):
+    # Revision 2: a plan covers a list of scenes, each with its own recipe.
+    rows = connection.execute("SELECT id, plan FROM experiments").fetchall()
+    for row in rows:
+        plan = json.loads(row["plan"])
+        if "scenes" in plan:
+            continue
+        scene = plan.pop("scene")
+        plan["scenes"] = [scene]
+        plan["recipes"] = {scene: plan.pop("recipe")}
+        connection.execute(
+            "UPDATE experiments SET plan = ? WHERE id = ?", (pack(plan), row["id"]),
+        )
+
+
 class LaboratoryStore:
     def __init__(self, path):
         self.path = Path(path).resolve()
@@ -56,10 +71,12 @@ class LaboratoryStore:
         connection = self.connect()
         try:
             version = connection.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1):
+            if version not in (0, 1, 2):
                 raise ValueError("Unsupported experiment database revision")
             connection.executescript(SCHEMA)
-            connection.execute("PRAGMA user_version = 1")
+            if version < 2:
+                migrate_plans(connection)
+            connection.execute("PRAGMA user_version = 2")
         finally:
             connection.close()
 

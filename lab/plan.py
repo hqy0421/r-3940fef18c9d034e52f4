@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from lab.catalog import build_for, scene_for, scene_recipe
+from lab.catalog import RELEASE_SCENES, SCENES, build_for, scene_for, scene_recipe
 from lab.policy import read_budget, whole
 
 
@@ -24,11 +24,32 @@ def bounded_text(value, field, maximum):
     return value.strip()
 
 
+def read_scene_keys(options):
+    if "scene" in options and "scenes" in options:
+        raise ValueError("Pass either scene or scenes, not both")
+    if "scenes" in options:
+        value = options["scenes"]
+        if not isinstance(value, list) or not 1 <= len(value) <= len(SCENES):
+            raise ValueError(f"Scenes must name 1..{len(SCENES)} laboratory scenes")
+        keys = value
+    elif "scene" in options:
+        keys = [options["scene"]]
+    else:
+        keys = list(RELEASE_SCENES)
+    scenes = []
+    for key in keys:
+        scene_for(key)
+        if key in scenes:
+            raise ValueError("Duplicate laboratory scene")
+        scenes.append(key)
+    return scenes
+
+
 def make_plan(options):
     if not isinstance(options, dict):
         raise ValueError("Experiment configuration must be an object")
     supported = {
-        "title", "scene", "reference", "candidate", "size", "seed",
+        "title", "scene", "scenes", "reference", "candidate", "size", "seed",
         "minimum", "attempt_limit", "timeout", "budget",
     }
     if options.keys() - supported:
@@ -37,26 +58,33 @@ def make_plan(options):
     candidate = build_for(options.get("candidate", "indexed")).key
     if reference == candidate:
         raise ValueError("A release comparison requires two different builds")
-    scene = scene_for(options.get("scene", "dispatch"))
+    scenes = read_scene_keys(options)
     minimum = whole(options.get("minimum", 3), "minimum", 1, 40)
+    per_round = len(ARMS) * len(scenes)
     plan = {
         "id": identifier("exp"),
         "created": utc_now(),
-        "title": bounded_text(options.get("title", scene.title), "title", 90),
-        "scene": scene.key,
+        "title": bounded_text(
+            options.get("title") or " + ".join(scene_for(key).title for key in scenes),
+            "title", 90,
+        ),
+        "scenes": scenes,
         "reference": reference,
         "candidate": candidate,
         "minimum": minimum,
         "attempt_limit": whole(
-            options.get("attempt_limit", minimum * 4 + 4),
-            "attempt_limit", minimum * 2, 240,
+            options.get("attempt_limit", min(240, minimum * 4 * len(scenes) + 4)),
+            "attempt_limit", minimum * per_round, 240,
         ),
         "size": whole(options.get("size", 2400), "size", 40, 40000),
         "seed": whole(options.get("seed", 71), "seed", 1, 2147483646),
         "timeout": whole(options.get("timeout", 35), "timeout", 5, MAX_LEASE_SECONDS),
         "budget": read_budget(options.get("budget", {})),
     }
-    plan["recipe"] = scene_recipe(plan)
+    plan["recipes"] = {
+        key: scene_recipe({"scene": key, "size": plan["size"], "seed": plan["seed"]})
+        for key in scenes
+    }
     return plan
 
 
@@ -72,17 +100,19 @@ def check_channel(channel):
     return channel
 
 
-def issue_ticket(plan, arm, ordinal, now):
+def issue_ticket(plan, scene, arm, ordinal, now):
+    if scene not in plan["scenes"]:
+        raise ValueError("Scene is not part of the experiment plan")
     build = select_arm(plan, arm)
     return {
         "id": identifier("sample"),
         "experiment": plan["id"],
         "arm": arm,
         "ordinal": ordinal,
-        "round": ordinal // 2 + 1,
+        "round": ordinal // (len(ARMS) * len(plan["scenes"])) + 1,
         "build": build.key,
-        "scene": plan["scene"],
-        "recipe": plan["recipe"],
+        "scene": scene,
+        "recipe": plan["recipes"][scene],
         "issued": now,
         "expires": now + plan["timeout"],
         "status": "leased",

@@ -22,6 +22,8 @@ python -m desk.cli serve --port 8756
 
 Open <http://127.0.0.1:8756/>. Register an experiment, issue a ticket, open the collection tab and return to review the result. Repeat until the collection schedule reports the minimum met. Review the browser conditions, phase costs and each sample's resource timings. A withdrawal removes that observation from subsequent decisions.
 
+A release plan covers one or more laboratory scenes — by default the depot dispatch and the western overdue review. Switching a channel to the candidate requires every scene of the plan to be eligible on the same build pair and the same consignment batch: a scene that still lacks evidence, or one whose medians exceed the release margin, blocks the cutover. Samples from another experiment never fill a missing scene, even when they name the same builds. The plan's claim entry always issues a ticket for the scene and arm with the largest remaining deficit, so a scene that already met the minimum receives no further tickets.
+
 The same operations can run from a terminal. The demo starts an ephemeral loopback HTTP server and opens a fresh local Chromium profile for every attempt.
 
 ```powershell
@@ -35,7 +37,7 @@ python -m desk.cli rollback trial REVISION
 python -m desk.cli archive EXPERIMENT-ID --out .local/evidence.json
 ```
 
-Replace the ID with the experiment from `list` and the revision with the current channel revision. The default store is `.local/experiments.sqlite3`. Pass `--data PATH` before the subcommand to select a separate store. Pass `--browser PATH` to demo, capture or the browser probe when Chrome/Edge is unavailable in a standard location. In the GUI, trial and stable preview links use the build selected by the channel's current revision. Promotion re-evaluates the current experiment inside a write transaction. It requires the channel's current build to match the reference.
+Replace the ID with the experiment from `list` and the revision with the current channel revision. The default store is `.local/experiments.sqlite3`. Pass `--data PATH` before the subcommand to select a separate store. Pass `--browser PATH` to demo, capture or the browser probe when Chrome/Edge is unavailable in a standard location. In the GUI, trial and stable preview links use the build selected by the channel's current revision. Promotion re-evaluates the current experiment inside a write transaction. It requires the channel's current build to match the reference and every scene of the plan to be eligible.
 
 ## Measurements and evidence
 

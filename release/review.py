@@ -13,7 +13,7 @@ def register(store, options):
     with store.session(write=True) as session:
         session.insert_plan(plan)
         session.event(plan["id"], plan["created"], "registered", {
-            "recipe": plan["recipe"],
+            "scenes": plan["scenes"],
             "builds": [plan["reference"], plan["candidate"]],
             "minimum": plan["minimum"],
         })
@@ -45,7 +45,7 @@ def experiment_listing(store):
                 "id": plan["id"],
                 "title": plan["title"],
                 "created": plan["created"],
-                "scene": plan["scene"],
+                "scenes": plan["scenes"],
                 "builds": [plan[arm] for arm in ARMS],
                 "samples": report["attempts"],
                 "outcome": report["outcome"],

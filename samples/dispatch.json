@@ -1,11 +1,11 @@
 {
   "title": "Dispatch list index release",
-  "scene": "dispatch",
+  "scenes": ["dispatch", "exceptions"],
   "reference": "classic",
   "candidate": "indexed",
   "size": 18000,
   "seed": 71,
   "minimum": 3,
-  "attempt_limit": 18,
+  "attempt_limit": 30,
   "timeout": 45
 }

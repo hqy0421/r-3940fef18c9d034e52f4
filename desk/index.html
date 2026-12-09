@@ -65,6 +65,8 @@
                 <section class="panel" aria-labelledby="cost-title">
                     <div class="section-head">
                         <h2 id="cost-title">Browser costs</h2>
+                        <label for="cost-scene" class="sr-only">Scene for browser costs</label>
+                        <select id="cost-scene"></select>
                         <label for="cost-arm" class="sr-only">Build for browser costs</label>
                         <select id="cost-arm">
                             <option value="reference">Reference</option>
@@ -83,7 +85,9 @@
                 <button type="button" id="close-create" class="icon-button" aria-label="Close form">×</button>
             </div>
             <label>Title <input name="title" maxlength="90" placeholder="December dispatch release"></label>
-            <label>Browser scenario <select name="scene" id="scenes"></select></label>
+            <fieldset id="scenes">
+                <legend>Scenarios the release must verify</legend>
+            </fieldset>
             <p id="scene-description" class="subtle"></p>
             <div class="form-grid">
                 <label>Reference build <select name="reference" id="reference"></select></label>

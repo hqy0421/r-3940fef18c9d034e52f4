@@ -27,22 +27,26 @@ def channel_head(session, channel):
 
 
 def receipt(report):
-    preferred = report["samples"]["preferred"]
-    return {
-        "scene": report["scene"],
+    evidence = {
         "reference": report["reference"],
         "candidate": report["candidate"],
-        "sample_ids": preferred["samples"],
-        "condition": preferred["conditions"],
-        "metrics": {
-            item["key"]: {
-                "median": item["candidate"]["median"],
-                "reference": item["reference"]["median"],
-                "limit": item["limit"],
-            }
-            for item in report["metrics"]
-        },
+        "scenes": {},
     }
+    for scene, scene_report in report["scenes"].items():
+        preferred = scene_report["samples"]["preferred"]
+        evidence["scenes"][scene] = {
+            "sample_ids": preferred["samples"],
+            "condition": preferred["conditions"],
+            "metrics": {
+                item["key"]: {
+                    "median": item["candidate"]["median"],
+                    "reference": item["reference"]["median"],
+                    "limit": item["limit"],
+                }
+                for item in scene_report["metrics"]
+            },
+        }
+    return evidence
 
 
 def promote(store, experiment, channel, revision):
@@ -93,7 +97,7 @@ def preview_config(session, channel):
     head = channel_head(session, channel)
     if head["experiment"]:
         plan = session.plan(head["experiment"])
-        recipe = plan["recipe"]
+        recipe = plan["recipes"][plan["scenes"][0]]
     else:
         recipe = scene_recipe({"scene": "dispatch", "size": 2400, "seed": 71})
     return {
